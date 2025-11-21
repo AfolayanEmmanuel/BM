@@ -1,0 +1,125 @@
+# 3D Biometric Modeling for Posture and Musculoskeletal Analysis
+# Author: Your Name
+# Date: 2025-11-21
+
+import cv2
+import mediapipe as mp
+import numpy as np
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
+from datetime import datetime
+
+# -----------------------------
+# Step 1: Initialize MediaPipe Pose
+# -----------------------------
+mp_pose = mp.solutions.pose
+pose = mp_pose.Pose(static_image_mode=False,
+                    model_complexity=2,
+                    enable_segmentation=False,
+                    min_detection_confidence=0.5)
+
+# -----------------------------
+# Step 2: Define helper functions
+# -----------------------------
+def angle_between_points(a, b, c):
+    """
+    Compute the angle at point b formed by points a-b-c in degrees
+    """
+    ba = a - b
+    bc = c - b
+    cosine_angle = np.dot(ba, bc) / (np.linalg.norm(ba) * np.linalg.norm(bc))
+    angle = np.arccos(np.clip(cosine_angle, -1.0, 1.0))
+    return np.degrees(angle)
+
+def check_posture(angle, ideal_angle=180, threshold=15):
+    """
+    Check deviation from ideal angle
+    """
+    deviation = abs(angle - ideal_angle)
+    if deviation > threshold:
+        return True, deviation  # Postural deviation detected
+    return False, deviation
+
+def visualize_3d_skeleton(keypoints_3d):
+    """
+    Visualize 3D skeleton using matplotlib
+    """
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='3d')
+
+    # Scatter plot for landmarks
+    ax.scatter(keypoints_3d[:,0], keypoints_3d[:,1], keypoints_3d[:,2], c='r', marker='o')
+
+    # Define skeleton connections
+    skeleton_connections = [
+        (mp_pose.PoseLandmark.LEFT_SHOULDER.value, mp_pose.PoseLandmark.RIGHT_SHOULDER.value),
+        (mp_pose.PoseLandmark.LEFT_HIP.value, mp_pose.PoseLandmark.RIGHT_HIP.value),
+        (mp_pose.PoseLandmark.LEFT_SHOULDER.value, mp_pose.PoseLandmark.LEFT_ELBOW.value),
+        (mp_pose.PoseLandmark.LEFT_ELBOW.value, mp_pose.PoseLandmark.LEFT_WRIST.value),
+        (mp_pose.PoseLandmark.RIGHT_SHOULDER.value, mp_pose.PoseLandmark.RIGHT_ELBOW.value),
+        (mp_pose.PoseLandmark.RIGHT_ELBOW.value, mp_pose.PoseLandmark.RIGHT_WRIST.value),
+        (mp_pose.PoseLandmark.LEFT_HIP.value, mp_pose.PoseLandmark.LEFT_KNEE.value),
+        (mp_pose.PoseLandmark.LEFT_KNEE.value, mp_pose.PoseLandmark.LEFT_ANKLE.value),
+        (mp_pose.PoseLandmark.RIGHT_HIP.value, mp_pose.PoseLandmark.RIGHT_KNEE.value),
+        (mp_pose.PoseLandmark.RIGHT_KNEE.value, mp_pose.PoseLandmark.RIGHT_ANKLE.value)
+    ]
+
+    # Plot skeleton bones
+    for p1, p2 in skeleton_connections:
+        ax.plot([keypoints_3d[p1][0], keypoints_3d[p2][0]],
+                [keypoints_3d[p1][1], keypoints_3d[p2][1]],
+                [keypoints_3d[p1][2], keypoints_3d[p2][2]], c='b')
+
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    plt.show()
+
+# -----------------------------
+# Step 3: Main video loop
+# -----------------------------
+def main():
+    cap = cv2.VideoCapture(0)  # 0 for webcam, or replace with video file path
+    font = cv2.FONT_HERSHEY_SIMPLEX
+
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        results = pose.process(rgb_frame)
+
+        if results.pose_landmarks:
+            landmarks = results.pose_landmarks.landmark
+            # Extract 3D coordinates
+            keypoints_3d = np.array([[lm.x, lm.y, lm.z] for lm in landmarks])
+
+            # Example: Analyze left shoulder angle
+            left_shoulder = keypoints_3d[mp_pose.PoseLandmark.LEFT_SHOULDER.value]
+            left_elbow = keypoints_3d[mp_pose.PoseLandmark.LEFT_ELBOW.value]
+            left_wrist = keypoints_3d[mp_pose.PoseLandmark.LEFT_WRIST.value]
+            shoulder_angle = angle_between_points(left_shoulder, left_elbow, left_wrist)
+
+            deviation_detected, deviation_value = check_posture(shoulder_angle)
+            text = f"Left Shoulder Angle: {int(shoulder_angle)} deg"
+
+            if deviation_detected:
+                text += f" - Deviation: {int(deviation_value)} deg"
+                cv2.putText(frame, text, (10,30), font, 0.7, (0,0,255), 2)
+            else:
+                cv2.putText(frame, text, (10,30), font, 0.7, (0,255,0), 2)
+
+            # Optional: Visualize 3D skeleton for debugging (blocking)
+            # visualize_3d_skeleton(keypoints_3d)
+
+        cv2.imshow("Posture Analysis", frame)
+
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+
+    cap.release()
+    cv2.destroyAllWindows()
+
+if __name__ == "__main__":
+    main()
